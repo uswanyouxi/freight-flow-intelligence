@@ -1,4 +1,4 @@
-"""Synthetic-only baseline and four-model CLI; schemas await B/C confirmation."""
+"""FAF baseline and four-model CLI; output schemas await B/C confirmation."""
 
 import argparse
 from collections import Counter
@@ -23,12 +23,15 @@ COLUMNS = (
 )
 
 
-def read_faf_parquet(path: Path) -> list[dict]:
+def read_faf_parquet(path: Path, *, data_kind: str | None = None) -> list[dict]:
     """Validate Arrow types and values without coercing codes or suppressed data."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     table = pq.read_table(path)
+    marker = (table.schema.metadata or {}).get(b"data_kind", b"").decode("utf-8", errors="replace")
+    if data_kind == "official" and marker.strip().lower() == "synthetic":
+        raise ValueError("Official mode refuses Parquet explicitly marked synthetic")
     if len(table.column_names) != len(COLUMNS) or set(table.column_names) != set(COLUMNS):
         missing = sorted(set(COLUMNS) - set(table.column_names))
         extra = sorted(set(table.column_names) - set(COLUMNS))
@@ -116,21 +119,27 @@ def _write_csv(path, rows, fields):
         writer.writerows(rows)
 
 
+def default_output_dir(data_kind: str) -> Path:
+    if data_kind not in ("synthetic", "official"):
+        raise ValueError("data_kind must be synthetic or official")
+    return Path("artifacts/ml" if data_kind == "official" else "artifacts/ml-synthetic")
+
+
 def train_models(
-    input_path: Path, output_dir: Path = Path("artifacts/ml-synthetic"), *,
+    input_path: Path, output_dir: Path | None = None, *,
     seed: int, holdout_fraction: float, other_unknown_mode_codes, data_kind: str,
     models: str = "baseline",
 ) -> dict:
     """Read, label and split once, then evaluate every selected model on that split."""
-    if data_kind != "synthetic":
-        raise ValueError("This round supports data_kind=synthetic only; official codes await A")
+    default_dir = default_output_dir(data_kind)
     if models not in ("baseline", "all"):
         raise ValueError("models must be baseline or all")
-    input_path, output_dir = Path(input_path), Path(output_dir)
+    input_path = Path(input_path)
+    output_dir = default_dir if output_dir is None else Path(output_dir)
     if isinstance(other_unknown_mode_codes, str):
         raise ValueError("Pass a collection of Other and Unknown codes, not a string")
     unknown_codes = tuple(other_unknown_mode_codes)
-    rows = read_faf_parquet(input_path)
+    rows = read_faf_parquet(input_path, data_kind=data_kind)
     result = build_mode_labels(rows, other_unknown_mode_codes=unknown_codes)
     split = split_labels(result.labels, seed=seed, holdout_fraction=holdout_fraction)
     if models == "all" and len({label.mode_code for label in split.train}) < 2:
@@ -200,7 +209,7 @@ def train_models(
 
 
 def train_baseline(
-    input_path: Path, output_dir: Path = Path("artifacts/ml-synthetic"), *,
+    input_path: Path, output_dir: Path | None = None, *,
     seed: int, holdout_fraction: float, other_unknown_mode_codes, data_kind: str,
 ) -> dict:
     """Backward-compatible baseline API; scikit-learn is not required."""
@@ -211,25 +220,27 @@ def train_baseline(
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, default=Path("artifacts/ml-synthetic"))
+    parser.add_argument("--output-dir", type=Path,
+                        help="Default: artifacts/ml for official; artifacts/ml-synthetic for synthetic")
     parser.add_argument("--models", choices=("baseline", "all"), default="baseline",
                         help="Default: majority baseline; all: compare four models on the same split")
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--holdout-fraction", type=float, default=0.2)
-    parser.add_argument("--data-kind", choices=("synthetic",), required=True)
+    parser.add_argument("--data-kind", choices=("synthetic", "official"), required=True)
     parser.add_argument("--other-unknown-mode-codes", nargs="*", required=True,
                         help="Explicit codes; an empty list disables this exclusion for synthetic tests only")
     args = parser.parse_args(argv)
+    output_dir = args.output_dir if args.output_dir is not None else default_output_dir(args.data_kind)
     try:
         metrics = train_models(
-            args.input, args.output_dir, seed=args.seed, holdout_fraction=args.holdout_fraction,
+            args.input, output_dir, seed=args.seed, holdout_fraction=args.holdout_fraction,
             other_unknown_mode_codes=args.other_unknown_mode_codes, data_kind=args.data_kind,
             models=args.models,
         )
     except (ValueError, OSError, ImportError) as exc:
         parser.error(str(exc))
     print(json.dumps(dict(data_kind=metrics["data_kind"], models=metrics["models"],
-                          output_dir=str(args.output_dir))))
+                          output_dir=str(output_dir))))
 
 
 if __name__ == "__main__":

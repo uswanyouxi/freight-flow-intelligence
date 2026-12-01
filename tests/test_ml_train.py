@@ -173,8 +173,8 @@ class ParquetTrainingTests(unittest.TestCase):
                 self.run_baseline()
         self.assertFalse(self.output.exists())
 
-    def test_official_data_kind_not_enabled(self):
-        with self.assertRaisesRegex(ValueError, "synthetic only"):
+    def test_official_rejects_explicit_synthetic_metadata(self):
+        with self.assertRaisesRegex(ValueError, "marked synthetic"):
             self.run_baseline(data_kind="official")
 
     def test_cli_invalid_schema_has_clear_failure(self):
