@@ -11,6 +11,10 @@
   Read `mode_code` as a string.
 - Map `tons_2022` to `tonnage_thousand_tons` and `value_2022` to
   `value_million_usd_2022`.
+- The `Mode` sheet in `FAF6_Metadata.xlsx` maps `dms_mode = 7` to
+  `Other and unknown`. The analytics view and Parquet export store
+  this code as the string `"7"`.
+- Raw ZIP SHA-256: `50C6A8BB857B94998A634306234B805AF6A114F7CE76EF0B02F34660D01A3E0D`
 
 ## 2022 CFS GAS01 (CF2200A01)
 
@@ -30,3 +34,4 @@
 - In the 2022 state-level records, 247 rows have a value or tonnage flag.
   `VAL_F` has 167 `S` flags. `TON_F` has 208 `S` flags and 3 `Z` flags.
   These counts overlap because a row can have flags on both measures.
+- Raw ZIP SHA-256: `15D90F1E64C5B3FB86C5F619A32350F9C60256CC3EAAA48838115FC70F7D6499`
