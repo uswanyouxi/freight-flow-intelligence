@@ -136,9 +136,24 @@ def train_models(
         raise ValueError("models must be baseline or all")
     input_path = Path(input_path)
     output_dir = default_dir if output_dir is None else Path(output_dir)
+    official_codes_error = (
+        "Official 2022 FAF6 requires other_unknown_mode_codes to be exactly {'7'}; "
+        "pass --other-unknown-mode-codes 7"
+    )
     if isinstance(other_unknown_mode_codes, str):
+        if data_kind == "official":
+            raise ValueError(official_codes_error)
         raise ValueError("Pass a collection of Other and Unknown codes, not a string")
-    unknown_codes = tuple(other_unknown_mode_codes)
+    try:
+        unknown_codes = tuple(other_unknown_mode_codes)
+    except TypeError:
+        if data_kind == "official":
+            raise ValueError(official_codes_error) from None
+        raise
+    if data_kind == "official" and (
+        any(not isinstance(code, str) for code in unknown_codes) or set(unknown_codes) != {"7"}
+    ):
+        raise ValueError(official_codes_error)
     rows = read_faf_parquet(input_path, data_kind=data_kind)
     result = build_mode_labels(rows, other_unknown_mode_codes=unknown_codes)
     split = split_labels(result.labels, seed=seed, holdout_fraction=holdout_fraction)

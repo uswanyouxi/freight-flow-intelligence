@@ -26,6 +26,31 @@ class OutputRoutingTests(unittest.TestCase):
             train.default_output_dir("unverified")
 
 
+class OfficialCodeValidationTests(unittest.TestCase):
+    def test_invalid_official_codes_fail_before_reading_or_labeling(self):
+        invalid = ((), [], None, ("TEST_UNKNOWN",), ("7", "TEST_UNKNOWN"),
+                   ("7", "1"), ("07",), (" 7",), (7,), ([],), "7")
+        for codes in invalid:
+            for entrypoint in (train.train_models, train.train_baseline):
+                with self.subTest(codes=codes, entrypoint=entrypoint.__name__), \
+                        patch("freight.ml.train.read_faf_parquet") as reader, \
+                        patch("freight.ml.train.build_mode_labels") as labeler:
+                    with self.assertRaisesRegex(ValueError, "exactly.*7"):
+                        entrypoint(Path("not_read.parquet"), seed=17, holdout_fraction=0.2,
+                                   data_kind="official", other_unknown_mode_codes=codes)
+                    reader.assert_not_called()
+                    labeler.assert_not_called()
+
+    def test_exact_official_set_reaches_reader(self):
+        for codes in (("7",), {"7"}, ("7", "7")):
+            with self.subTest(codes=codes), \
+                    patch("freight.ml.train.read_faf_parquet", side_effect=RuntimeError("reader reached")) as reader:
+                with self.assertRaisesRegex(RuntimeError, "reader reached"):
+                    train.train_models(Path("not_read.parquet"), seed=17, holdout_fraction=0.2,
+                                       data_kind="official", other_unknown_mode_codes=codes)
+                reader.assert_called_once()
+
+
 @unittest.skipUnless(importlib.util.find_spec("pyarrow"), "PyArrow is required")
 class OfficialModeTests(unittest.TestCase):
     def setUp(self):
@@ -46,14 +71,34 @@ class OfficialModeTests(unittest.TestCase):
         self.options = dict(seed=17, holdout_fraction=0.2,
                             other_unknown_mode_codes=("7",), data_kind="official")
 
-    def cli(self, *extra, kind="official", models="baseline"):
+    def cli(self, *extra, kind="official", models="baseline", codes=("7",)):
         env = os.environ.copy()
         env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(ROOT), env.get("PYTHONPATH"))))
         return subprocess.run([
             sys.executable, "-m", "freight.ml.train", "--input", str(self.input),
             "--data-kind", kind, "--models", models, *extra,
-            "--other-unknown-mode-codes", "7",
+            "--other-unknown-mode-codes", *codes,
         ], cwd=self.workdir, env=env, capture_output=True, text=True)
+
+    def test_official_cli_rejects_empty_wrong_and_extra_codes(self):
+        for codes in ((), ("TEST_UNKNOWN",), ("7", "TEST_UNKNOWN")):
+            with self.subTest(codes=codes):
+                process = self.cli(codes=codes)
+                self.assertEqual(process.returncode, 2)
+                self.assertIn("exactly {'7'}", process.stderr)
+                self.assertIn("--other-unknown-mode-codes 7", process.stderr)
+                self.assertFalse((self.workdir / "artifacts").exists())
+
+    def test_synthetic_cli_keeps_test_codes_and_empty_configuration(self):
+        self.pq.write_table(self.pa.Table.from_pylist(synthetic_rows()).replace_schema_metadata(
+            {b"data_kind": b"synthetic"}), self.input)
+        for codes, expected_labels in ((("TEST_UNKNOWN",), 30), ((), 31)):
+            with self.subTest(codes=codes):
+                process = self.cli(kind="synthetic", codes=codes)
+                self.assertEqual(process.returncode, 0, process.stderr)
+                metrics = json.loads((self.workdir / "artifacts" / "ml-synthetic" / "metrics.json").read_text(encoding="utf-8"))
+                self.assertEqual(metrics["other_unknown_mode_codes"], list(codes))
+                self.assertEqual(metrics["counts"]["valid_labels"], expected_labels)
 
     def test_official_cli_without_metadata_uses_default_ml_directory(self):
         process = self.cli()

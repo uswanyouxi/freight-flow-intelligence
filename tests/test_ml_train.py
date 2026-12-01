@@ -175,7 +175,7 @@ class ParquetTrainingTests(unittest.TestCase):
 
     def test_official_rejects_explicit_synthetic_metadata(self):
         with self.assertRaisesRegex(ValueError, "marked synthetic"):
-            self.run_baseline(data_kind="official")
+            self.run_baseline(data_kind="official", other_unknown_mode_codes=("7",))
 
     def test_cli_invalid_schema_has_clear_failure(self):
         self.pq.write_table(self.pq.read_table(self.input).drop(["sctg2"]), self.input)
