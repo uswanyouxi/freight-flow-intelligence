@@ -21,6 +21,16 @@ def synthetic_labels():
 
 
 class SplitTests(unittest.TestCase):
+    def test_decimal_boundary_keeps_seven_of_fifty_pairs(self):
+        labels = tuple(
+            ModeLabel(GroupKey(2022, "01", f"{code:02d}", "02"), "1", 0.75)
+            for code in range(2, 52)
+        )
+        split = split_labels(labels, seed=17, holdout_fraction=0.14)
+        self.assertEqual((len(split.train), len(split.holdout)), (43, 7))
+        # A fraction genuinely above the boundary must still round upward.
+        self.assertEqual(len(split_labels(labels, seed=17, holdout_fraction=0.14001).holdout), 8)
+
     def test_reproducible_even_when_input_reordered(self):
         labels = synthetic_labels()
         expected = split_labels(labels, seed=17, holdout_fraction=0.4)

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from decimal import Decimal
 from math import ceil, isfinite
 from random import Random
 
@@ -35,7 +36,9 @@ def split_labels(
     count = len(pairs)
     if count < 2:
         raise ValueError(f"Need at least 2 undirected state pairs after label filtering; got {count}")
-    holdout_count = ceil(count * holdout_fraction)
+    # Interpret the public fraction's decimal spelling, avoiding e.g.
+    # 50 * 0.14 == 7.000000000000001 in binary floating-point.
+    holdout_count = ceil(Decimal(count) * Decimal(str(holdout_fraction)))
     if holdout_count >= count:
         raise ValueError(
             f"Insufficient state pairs ({count}) for holdout_fraction={holdout_fraction}: "
