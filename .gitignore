@@ -1,0 +1,32 @@
+# Local configuration and environments
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Caches and generated Python files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Local data and generated artifacts
+/data/raw/
+/data/silver/
+/artifacts/
+
+# Offline container image archives
+/offline-images/
+/image-bundles/
+*.tar
+*.tar.gz
+*.tgz
+*.oci
+*.oci.zip
+*.docker.zip
