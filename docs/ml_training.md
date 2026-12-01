@@ -1,4 +1,4 @@
-# Synthetic freight mode training and comparison
+# Freight mode training and comparison
 
 ## Run locally
 
@@ -19,11 +19,15 @@ Run from the repository root in PowerShell:
 # Explicitly compare all four models on one shared split.
 .\.venv\Scripts\python.exe -m freight.ml.train --input artifacts/synthetic/faf_mode_flows.parquet --seed 17 --holdout-fraction 0.2 --data-kind synthetic --models all --other-unknown-mode-codes TEST_UNKNOWN
 
+# Validated official FAF export; code 7 is Other and Unknown.
+.\.venv\Scripts\python.exe -m freight.ml.train --input artifacts/faf_mode_flows.parquet --data-kind official --models all --seed 17 --holdout-fraction 0.2 --other-unknown-mode-codes 7
+
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_ml_*.py" -v
 ```
 
-Both commands default to `artifacts/ml-synthetic/`; `--output-dir` overrides that
-location. Each run writes the same three filenames there, replacing previous
+Synthetic runs default to `artifacts/ml-synthetic/`; official runs default to
+`artifacts/ml/`. `--output-dir` overrides either location, including in the Python
+API. Each run writes the same three filenames there, replacing previous
 results. Tests use temporary directories, including a temporary working directory
 for default-directory CLI checks, so they preserve repository demonstration files.
 Generated Parquet, results, and `.venv` remain outside Git.
@@ -74,9 +78,10 @@ each invocation receives a new run ID.
 ## Current output schema: draft pending Shenghuan/C confirmation
 
 All three files have `schema_version=0.1-draft`,
-`schema_status=pending_b_c_confirmation`, `data_kind=synthetic`, and the same
+`schema_status=pending_b_c_confirmation`, the selected `data_kind` (`synthetic`
+or `official`), and the same
 `run_id`. Existing principal fields are retained; the multi-model CSVs use long
-format with a `model` column. Paths below are relative to `artifacts/ml-synthetic/`.
+format with a `model` column. Filenames below are relative to the selected output directory.
 
 | File | Fields / structure |
 | --- | --- |
@@ -117,17 +122,113 @@ labels. Four-model output contains 24 prediction rows and 16 confusion cells.
 These synthetic scores validate plumbing only and do not establish real freight
 prediction performance.
 
-Official runs remain disabled in both the CLI and training function. Before
-that restriction is changed, A must verify the exact six columns and Arrow types,
-two-digit string FIPS/SCTG2, string mode codes, nonnegative tonnage in thousands
-of tons, and the official Other and Unknown code mapping. A must also guarantee
-upstream `trade_type=1`; the six-column export cannot independently verify it.
+Official mode is now enabled for the validated A-delivered export. It refuses
+Parquet whose Arrow schema metadata explicitly sets `data_kind` to `synthetic`
+(case/whitespace normalized), before training or result writing. Missing metadata
+is allowed because A's real export has no data-kind marker. Absence of a marker
+does not independently prove provenance: verify each replacement input and keep
+its hash. Temporary official-format test fixtures are fabricated solely to test
+these interfaces; they are not real FAF performance evidence.
 
-For a compliant export, the existing reader/label/split/model logic can be reused
-with another input path and verified code configuration. Numeric codes or other
-source-specific representations need correction in A's export/adapter, and unit
-conversion belongs upstream. Numeric validation cannot detect incorrect units.
-Official activation itself still requires code and tests for accepted data kind,
-truthful output metadata, and appropriate output-directory routing. Do not label
-real data as synthetic to bypass this restriction. Real training, dashboard
-integration, and team dependency alignment remain later work.
+A's [source mapping](source_mapping.md) identifies mode string `"7"` as Other and
+Unknown. `freight/transform.py:clean_faf` filters `trade_type == 1` and different
+origin/destination states, sets year 2022 and maps `tons_2022` directly to the
+canonical tonnage field. [BTS FAF documentation](https://www.bts.gov/faf) specifies
+FAF6 weight in thousands of tons, so this mapping requires no tonnage rescaling.
+`freight/warehouse.py` loads the processed snapshot, `sql/schema.sql` exposes the
+six-column analytics view, and `freight/export.py` exports its 2022 rows without
+further scaling. The six-column file cannot independently prove domestic trade
+scope; that check rests on review of this upstream code and A's mapping. Raw ZIPs
+were not present locally for a fresh raw-to-export replay during B's validation.
+
+New inputs must still satisfy the six-column contract and verified units/codes.
+Numeric codes or source-specific representations need correction in A's export
+or adapter; the ML reader does not guess leading zeros or units. Dashboard
+integration, acceptance of draft result fields, and team dependency alignment
+remain later work.
+
+## Official input validation and evaluation (2026-12-01)
+
+Before editing the training code, B validated A's actual
+`artifacts/faf_mode_flows.parquet` against SHA-256
+`6d5f309882f70e83a551c303e4f031281c0ec6cc8c5c257fb6b2da8d9defb79e`.
+The hash matched exactly. There are 149,086 rows and exactly six columns:
+
+| Column | Actual Arrow type | Null count |
+| --- | --- | --- |
+| `year` | `int64` | 0 |
+| `origin_fips` | `large_string` | 0 |
+| `destination_fips` | `large_string` | 0 |
+| `sctg2` | `large_string` | 0 |
+| `mode_code` | `large_string` | 0 |
+| `tonnage_thousand_tons` | `double` | 0 |
+
+Every row is 2022 and interstate. All FIPS/SCTG2 values match two ASCII digits;
+mode codes remain strings. All tonnage is finite and nonnegative. The complete
+business key `(year, origin_fips, destination_fips, sctg2, mode_code)` has zero
+duplicate groups, zero duplicate rows and zero excess rows. No records were
+modified or deduplicated. The Arrow schema has no explicit data-kind metadata.
+
+| Raw mode code | Row count |
+| --- | ---: |
+| `1` | 59,502 |
+| `2` | 5,583 |
+| `3` | 255 |
+| `4` | 13,928 |
+| `5` | 55,026 |
+| `6` | 664 |
+| `7` | 14,128 |
+
+Using explicit Other and Unknown code `7` yields 68,521 valid directional
+state-pair/commodity labels out of 69,072 groups. Exclusions: 549 Other and
+Unknown dominant groups, 2 highest-tonnage ties, and 0 zero-total groups. Seed 17
+and holdout fraction 0.2 yield 1,020 training pairs / 55,063 observations and
+255 holdout pairs / 13,458 observations, with no pair overlap. No split tuning
+or rare-class resampling was applied.
+
+| Label mode code | Training support | Holdout support (each model) |
+| --- | ---: | ---: |
+| `1` | 38,134 | 8,977 |
+| `2` | 1,620 | 412 |
+| `3` | 73 | 26 |
+| `4` | 545 | 142 |
+| `5` | 14,242 | 3,801 |
+| `6` | 449 | 100 |
+
+No valid class is absent on either side. Code `3` is rare (73 training / 26
+holdout observations); retain that limitation when interpreting macro metrics.
+
+The full-data command above was actually run with the project `.venv`, seed 17,
+holdout 0.2, `--models all`, and explicit `--other-unknown-mode-codes 7`.
+
+| Model | Accuracy | Macro F1 | Balanced accuracy |
+| --- | ---: | ---: | ---: |
+| `majority_class` | 0.6670381929 | 0.1333779065 | 0.1666666667 |
+| `logistic_regression` | 0.7602169713 | 0.4067995581 | 0.3703218503 |
+| `decision_tree` | 0.7719572002 | 0.5179912860 | 0.4543015999 |
+| `random_forest` | 0.7811710507 | 0.5043437569 | 0.4345526599 |
+
+All models cover exactly the same ordered 13,458 holdout keys and true labels.
+`artifacts/ml/holdout_predictions.csv` contains 53,832 rows;
+`artifacts/ml/confusion_matrix.csv` contains 144 cells. These files and
+`artifacts/ml/metrics.json` share `run_id=7dd574afa83f413881c392a6272effec` and
+`data_kind=official`. Predictions, shares and pair membership were checked against
+fresh labels from the input; all three metrics were independently recomputed
+with scikit-learn and confusion cells checked against prediction counts.
+
+Two Random Forest errors, using CSV line numbers including the header:
+
+| CSV line | Year / origin / destination / SCTG2 | True mode | Predicted mode | True dominant share |
+| --- | --- | --- | --- | ---: |
+| 40382 | `2022 / 01 / 04 / 13` | `5` | `1` | 1.0 |
+| 40427 | `2022 / 01 / 18 / 32` | `2` | `1` | 0.6862321516691455 |
+
+For the first group the input contains mode `5` at 0.001044 thousand tons. For
+the second, the three input modes are `2`: 623.932176, `1`: 264.19952, and `5`:
+21.082736 thousand tons; they reproduce the recorded dominant mode and share.
+These are observed errors, not causal explanations for the classifiers' choices.
+
+The input and output audit reports remain ignored at
+`artifacts/ml-official-input-validation.json` and
+`artifacts/ml-official-output-validation.json`. Regression tests use temporary
+fabricated data, while this section records the actual official-file run.
