@@ -1,0 +1,43 @@
+name: Platform CI
+
+on:
+  push:
+    branches: [feat/pipeline-platform]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  database-smoke:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17.7
+        env:
+          POSTGRES_DB: freight
+          POSTGRES_USER: freight
+          POSTGRES_PASSWORD: ci_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U freight -d freight"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify PostgreSQL connection
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGDATABASE: freight
+          PGUSER: freight
+          PGPASSWORD: ci_test_only
+        run: |
+          result="$(psql -X -tA -v ON_ERROR_STOP=1 -c 'SELECT 1')"
+          test "$result" = "1"
