@@ -30,3 +30,5 @@ htmlcov/
 *.oci
 *.oci.zip
 *.docker.zip
+
+/data/processed/
