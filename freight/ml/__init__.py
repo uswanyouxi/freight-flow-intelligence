@@ -1,1 +1,1 @@
-"""Machine learning component; training and evaluation are not implemented yet."""
+"""ML label and grouping utilities; training and evaluation remain pending."""
