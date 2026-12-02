@@ -99,3 +99,74 @@ def test_pipeline_end_to_end(tmp_path, monkeypatch):
             cur.execute("SELECT COUNT(*) FROM warehouse.fact_cfs_state_mode")
             assert cur.fetchone()[0] == 2
     assert len(read_faf_parquet(Path("artifacts/faf_mode_flows.parquet"))) == 3
+
+
+def test_failed_cfs_load_rolls_back_both_tables(tmp_path):
+    import polars as pl
+    from freight.warehouse import load_warehouse
+
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL is required")
+
+    with psycopg.connect(url) as conn:
+        if not conn.info.dbname.endswith("_test"):
+            pytest.fail("Refusing to run against a database not ending in _test")
+
+    processed = tmp_path / "processed"
+    processed.mkdir()
+
+    faf = pl.DataFrame({
+        "year": [2022],
+        "origin_fips": ["37"],
+        "destination_fips": ["51"],
+        "sctg2": ["02"],
+        "mode_code": ["1"],
+        "tonnage_thousand_tons": [12.0],
+        "value_million_usd_2022": [20.0],
+    })
+    cfs = pl.DataFrame({
+        "year": [2022],
+        "origin_fips": ["37"],
+        "origin_state_name": ["North Carolina"],
+        "cfs_mode_code": ["11"],
+        "cfs_mode_name": ["Truck"],
+        "tonnage_thousand_tons": [10],
+        "tonnage_flag": [""],
+        "value_million_usd": [15],
+        "value_flag": [""],
+    })
+    faf_path = processed / "faf_flows_2022.parquet"
+    cfs_path = processed / "cfs_state_mode_2022.parquet"
+    faf.write_parquet(faf_path)
+    cfs.write_parquet(cfs_path)
+    load_warehouse(url, processed)
+
+    def snapshot():
+        with psycopg.connect(url) as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT * FROM warehouse.fact_faf_flow
+                    ORDER BY year, origin_fips, destination_fips, sctg2, mode_code
+                """)
+                faf_rows = cur.fetchall()
+                cur.execute("""
+                    SELECT * FROM warehouse.fact_cfs_state_mode
+                    ORDER BY year, origin_fips, cfs_mode_code
+                """)
+                return faf_rows, cur.fetchall()
+
+    before = snapshot()
+
+    # FAF would change if the transaction were incorrectly committed.
+    faf.with_columns(
+        pl.lit(999.0).alias("tonnage_thousand_tons")
+    ).write_parquet(faf_path)
+
+    # Duplicate CFS business keys force failure after FAF has been loaded.
+    pl.concat([cfs, cfs]).write_parquet(cfs_path)
+
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        load_warehouse(url, processed)
+
+    assert snapshot() == before
