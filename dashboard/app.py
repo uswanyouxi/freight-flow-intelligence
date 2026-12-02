@@ -179,6 +179,17 @@ with ml_tab:
                     examples["true_mode_code"] != examples["predicted_mode_code"]
                 ]
             st.write("Held-out prediction examples — first 100 matching rows")
-            st.dataframe(examples.head(100), hide_index=True)
+            display_columns = [
+                "origin_fips", "destination_fips", "sctg2",
+                "true_mode_code", "predicted_mode_code",
+                "dominant_mode_share",
+            ]
+            display_columns = [
+                column for column in display_columns if column in examples.columns
+            ]
+            st.dataframe(
+                examples[display_columns].head(100),
+                hide_index=True,
+            )
         except (ValueError, KeyError, OSError, TypeError):
             st.error("Model files are invalid or incompatible. Regenerate all three files together.")
