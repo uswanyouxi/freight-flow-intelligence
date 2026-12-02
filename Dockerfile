@@ -14,3 +14,5 @@ COPY freight/ freight/
 COPY sql/ sql/
 
 CMD ["python", "-m", "freight.pipeline"]
+
+COPY dashboard/ dashboard/

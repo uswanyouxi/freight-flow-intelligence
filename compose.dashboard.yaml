@@ -1,0 +1,21 @@
+services:
+  dashboard:
+    image: freight-app:local
+    command:
+      - python
+      - -m
+      - streamlit
+      - run
+      - dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --browser.gatherUsageStats=false
+    environment:
+      DASHBOARD_DATABASE_URL: "postgresql://freight_dashboard:${DASHBOARD_PASSWORD:?Set DASHBOARD_PASSWORD in .env}@db:5432/freight"
+    ports:
+      - "127.0.0.1:8502:8501"
+    volumes:
+      - ./artifacts:/app/artifacts:ro
+    depends_on:
+      db:
+        condition: service_healthy
