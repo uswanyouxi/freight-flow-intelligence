@@ -141,3 +141,9 @@ Actual final result: 58 passed, zero skipped, after the full-data evaluation.
 Environment: Python 3.11.9, PyArrow 26.0.1, scikit-learn 1.9.1. No new dependencies
 were installed in this turn. Human acceptance of the code and draft output schema
 has not been claimed.
+
+## 2026-12-01 — Member C: database and CI bootstrap
+- AI assistance: drafted PostgreSQL Compose service and database smoke workflow.
+- Files: compose.yaml; .github/workflows/ci.yml.
+- Human verification: Docker reported PostgreSQL healthy; local SELECT 1 returned 1.
+- Pending verification: GitHub Actions workflow has not yet run.

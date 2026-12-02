@@ -1,0 +1,2 @@
+-r requirements-platform.txt
+pytest==9.2.0

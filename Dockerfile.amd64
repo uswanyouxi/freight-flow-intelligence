@@ -1,0 +1,4 @@
+FROM freight-app:amd64
+
+RUN python -m pip uninstall -y polars-runtime-32 \
+    && python -m pip install --no-cache-dir "polars[rtcompat]==1.44.1"

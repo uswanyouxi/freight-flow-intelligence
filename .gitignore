@@ -32,3 +32,9 @@ htmlcov/
 *.docker.zip
 
 /data/processed/
+
+# Local platform files
+.DS_Store
+data/raw/
+data/processed/
+artifacts/

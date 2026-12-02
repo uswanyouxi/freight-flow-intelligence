@@ -1,0 +1,6 @@
+-r requirements-warehouse.txt
+prefect==3.9.6
+pyarrow==26.0.1
+scikit-learn==1.9.1
+streamlit==1.68.0
+matplotlib==3.11.2
