@@ -1,2 +1,4 @@
 -r requirements-warehouse.txt
 prefect==3.9.6
+pyarrow==26.0.1
+scikit-learn==1.9.1
